@@ -51,10 +51,28 @@ function renderEntries(entries) {
   }
 }
 
-// The entries are read from disk once, when the flyout opens. The countdown is
-// a cheap in-memory value, so it is refreshed every second.
-invoke('get_dashboard_data').then((data) => {
-  renderEntries(data.entries)
-  renderCountdown(data)
+// The window is created once and only shown and hidden, so the entries are
+// read from disk each time it is shown. The countdown is a cheap in-memory
+// value, refreshed every second while the flyout is visible.
+const { listen } = window.__TAURI__.event
+let ticking = null
+
+function refresh() {
+  invoke('get_dashboard_data').then((data) => {
+    renderEntries(data.entries)
+    renderCountdown(data)
+    listEl.scrollTop = 0
+  })
+}
+
+function startTicking() {
+  clearInterval(ticking)
+  ticking = setInterval(() => invoke('get_tick_state').then(renderCountdown), 1000)
+}
+
+listen('dashboard-shown', () => {
+  refresh()
+  startTicking()
 })
-setInterval(() => invoke('get_tick_state').then(renderCountdown), 1000)
+listen('dashboard-hidden', () => clearInterval(ticking))
+refresh()

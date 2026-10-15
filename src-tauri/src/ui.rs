@@ -1,6 +1,6 @@
 use crate::applog;
 use crate::state::AppState;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, Rect, UserAttentionType, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder,
@@ -106,24 +106,12 @@ pub fn open_settings(app: &AppHandle) {
     }
 }
 
-pub fn toggle_dashboard(app: &AppHandle, tray_icon: Option<Rect>) {
-    if let Some(window) = app.get_webview_window("dashboard") {
-        let _ = window.close();
+/// The dashboard is created once, hidden, at start-up; the tray icon only shows
+/// and hides it. Creating its web view on every click took half a second or more.
+pub fn create_dashboard(app: &AppHandle) {
+    if app.get_webview_window("dashboard").is_some() {
         return;
     }
-
-    // Clicking the tray icon while the flyout is open first takes focus away
-    // from it (closing it), then arrives here. Without this check the click
-    // that meant "close" would immediately open it again.
-    let closed_just_now = app
-        .state::<AppState>()
-        .lock()
-        .dashboard_closed_at
-        .is_some_and(|at| at.elapsed() < Duration::from_millis(300));
-    if closed_just_now {
-        return;
-    }
-
     let built =
         WebviewWindowBuilder::new(app, "dashboard", WebviewUrl::App("dashboard.html".into()))
             .title("Hourly")
@@ -135,16 +123,44 @@ pub fn toggle_dashboard(app: &AppHandle, tray_icon: Option<Rect>) {
             .skip_taskbar(true)
             .always_on_top(true)
             .visible(false)
-            .focused(true)
+            .focused(false)
             .build();
+    if let Err(error) = built {
+        applog::error(&format!("Cannot create the dashboard: {error}"));
+    }
+}
 
-    let window = match built {
-        Ok(window) => window,
-        Err(error) => {
-            applog::error(&format!("Cannot open the dashboard: {error}"));
-            return;
-        }
+pub fn hide_dashboard(window: &WebviewWindow) {
+    window.state::<AppState>().lock().dashboard_closed_at = Some(Instant::now());
+    let _ = window.hide();
+    let _ = window.emit("dashboard-hidden", ());
+}
+
+pub fn toggle_dashboard(app: &AppHandle, tray_icon: Option<Rect>) {
+    let Some(window) = app.get_webview_window("dashboard") else {
+        // Only if creating it at start-up failed: try again, the next click shows it.
+        create_dashboard(app);
+        return;
     };
+    if window.is_visible().unwrap_or(false) {
+        hide_dashboard(&window);
+        return;
+    }
+
+    // Clicking the tray icon while the flyout is open first takes focus away
+    // from it (hiding it), then arrives here. Without this check the click
+    // that meant "close" would immediately open it again.
+    let closed_just_now = app
+        .state::<AppState>()
+        .lock()
+        .dashboard_closed_at
+        .is_some_and(|at| at.elapsed() < Duration::from_millis(300));
+    if closed_just_now {
+        return;
+    }
+
+    // The page re-reads the entries on this event, so they are fresh every time.
+    let _ = window.emit("dashboard-shown", ());
     place_near_tray(app, &window, tray_icon);
     let _ = window.show();
     let _ = window.set_focus();

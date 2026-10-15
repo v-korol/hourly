@@ -14,7 +14,7 @@ mod updater;
 use state::{dev_log, dev_show_request, is_dev, AppState};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Rect, RunEvent, WindowEvent};
@@ -39,7 +39,7 @@ fn remember_tray_icon(rect: Rect) {
     }
 }
 
-/// Closes the dashboard when a click elsewhere takes the focus away.
+/// Hides the dashboard when a click elsewhere takes the focus away.
 ///
 /// The web view briefly takes focus from its own window when the window is
 /// created, which arrives as "focus lost, focus gained" within a few
@@ -61,8 +61,9 @@ fn on_dashboard_focus(window: &tauri::Window, focused: bool) {
             return;
         }
         DASHBOARD_WAS_FOCUSED.store(false, Ordering::SeqCst);
-        window.state::<AppState>().lock().dashboard_closed_at = Some(Instant::now());
-        let _ = window.close();
+        if let Some(window) = window.app_handle().get_webview_window("dashboard") {
+            ui::hide_dashboard(&window);
+        }
     });
 }
 
@@ -205,7 +206,7 @@ pub fn run() {
         .on_window_event(|window, event| match (window.label(), event) {
             // The popup only goes away by saving or skipping.
             ("popup", WindowEvent::CloseRequested { api, .. }) => api.prevent_close(),
-            // The dashboard behaves like a flyout: a click anywhere else closes it.
+            // The dashboard behaves like a flyout: a click anywhere else hides it.
             ("dashboard", WindowEvent::Focused(focused)) => on_dashboard_focus(window, *focused),
             ("dashboard", WindowEvent::Destroyed) => {
                 DASHBOARD_WAS_FOCUSED.store(false, Ordering::SeqCst)
@@ -291,6 +292,7 @@ pub fn run() {
                 power::start(move |event| checkin::on_power_event(&handle, event));
             }
             checkin::spawn_timer(handle.clone());
+            ui::create_dashboard(handle);
 
             ui::run_off_event_loop(handle, checkin::start_checkin_loop);
             if first_run {
