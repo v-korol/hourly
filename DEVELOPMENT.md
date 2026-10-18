@@ -114,7 +114,7 @@ npm run release -- patch        # or minor, major, or an exact 1.2.3
 
 Needs `HOURLY_ADMIN_SECRET` (the backend's `ADMIN_SECRET`) in the environment or in an
 untracked `.env.release`. Options: `--notes "…"`, `--no-build`, `--no-upload`, `--no-git`.
-The README download button points at `https://api.korol.app/apps/hourly/download/latest/windows-x86_64`.
+The README download button points at `https://hourly.korol.app/download`, which the landing proxies to the newest build on the server.
 
 Pull a broken release with
 `curl -X DELETE -H "Authorization: Bearer $HOURLY_ADMIN_SECRET" https://api.korol.app/apps/hourly/releases/<version>/windows-x86_64`.

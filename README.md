@@ -4,7 +4,7 @@
 
 One honest sentence every hour. Kept on your computer, and copied into your Obsidian daily note if you like.
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows-6f5fd6?style=for-the-badge&logo=windows&logoColor=white)](https://api.korol.app/apps/hourly/download/latest/windows-x86_64)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-6f5fd6?style=for-the-badge&logo=windows&logoColor=white)](https://hourly.korol.app/download)
 
 Free. No account. Windows 10 and 11. An installer of about 2 MB.
 
