@@ -109,7 +109,7 @@ npm run release -- patch        # or minor, major, or an exact 1.2.3
 2. The script raises `version` in `tauri.conf.json` and `Cargo.toml`, builds the installer
    signed with `%USERPROFILE%\.tauri\hourly.key`, uploads it with its signature and notes,
    checks the server stored the same bytes, then commits and tags `v<version>`. A copy lands
-   in `release<version>\` with `SHA256SUMS.txt`.
+   in `release\v<version>\` with `SHA256SUMS.txt`.
 3. Installed copies find it within a few hours.
 
 Needs `HOURLY_ADMIN_SECRET` (the backend's `ADMIN_SECRET`) in the environment or in an
