@@ -1,6 +1,6 @@
 [package]
 name = "hourly"
-version = "1.0.0"
+version = "1.0.1"
 description = "Hourly check-in: one sentence an hour, saved to your Obsidian daily note."
 edition = "2021"
 license-file = "../LICENSE.md"
