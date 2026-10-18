@@ -15,7 +15,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
@@ -36,7 +38,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhEM0ZCQjhEMjY5NTFCRDkKUldUWkc1VW1qYnMvallSMTZ5RlJrZjllcVh1UlpGNXlHMTltZEpKQnkxMnV0dE1ENVQ4U3dvNTYK",
       "endpoints": [
-        "https://github.com/volodya-korol/hourly/releases/latest/download/latest.json"
+        "https://api.korol.app/apps/hourly/update/{{target}}/{{arch}}/{{current_version}}"
       ],
       "windows": {
         "installMode": "passive"

@@ -93,23 +93,33 @@ reason first). The text of an entry is never written to it. It rotates at 512 KB
 
 ## Releasing
 
-The updater checks the address in `plugins.updater.endpoints` of
-`src-tauri/tauri.conf.json` (a `latest.json` in the GitHub releases of this
-repository, which must be public) and only installs files signed with the private key
-that matches the public key in the same file. When a new version is downloaded it is
-installed as soon as no popup is open, and the Windows installer starts Hourly again.
+Releases are published to our own server, `api.korol.app` (the `@korol/backend` app in the
+`st sites` repo), and installed copies update from there:
+`plugins.updater.endpoints` in `src-tauri/tauri.conf.json` points at
+`/apps/hourly/update/{{target}}/{{arch}}/{{current_version}}`. The updater only installs
+files signed with the private key that matches the public key in the same file. When a new
+version is downloaded it is installed as soon as no popup is open, and the Windows installer
+starts Hourly again.
 
-1. Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
-2. Build with the signing key:
-   ```powershell
-   $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content "$env:USERPROFILE\.tauri\hourly.key" -Raw
-   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
-   cargo tauri build
-   ```
-3. `.\scripts\prepare-release.ps1 -Notes "What changed"` copies the installer and
-   writes `latest.json` into `release\v<version>\`, then prints the `gh release create`
-   command. The repository is taken from the update address in the config. The script
-   publishes nothing by itself.
+```powershell
+npm run release -- patch        # or minor, major, or an exact 1.2.3
+```
+
+1. Write a `## <version>` section in `CHANGELOG.md` first: it becomes the update notes.
+2. The script raises `version` in `tauri.conf.json` and `Cargo.toml`, builds the installer
+   signed with `%USERPROFILE%\.tauri\hourly.key`, uploads it with its signature and notes,
+   checks the server stored the same bytes, then commits and tags `v<version>`. A copy lands
+   in `release<version>\` with `SHA256SUMS.txt`.
+3. Installed copies find it within a few hours.
+
+Needs `HOURLY_ADMIN_SECRET` (the backend's `ADMIN_SECRET`) in the environment or in an
+untracked `.env.release`. Options: `--notes "…"`, `--no-build`, `--no-upload`, `--no-git`.
+The README download button points at `https://api.korol.app/apps/hourly/download/latest/windows-x86_64`.
+
+Pull a broken release with
+`curl -X DELETE -H "Authorization: Bearer $HOURLY_ADMIN_SECRET" https://api.korol.app/apps/hourly/releases/<version>/windows-x86_64`.
+
+Copies installed before 1.0.1 still look for updates on GitHub and have to be updated by hand once.
 
 The source is under FSL-1.1-MIT (`LICENSE.md`). Forks cannot update other people's
 installs: that needs the private signing key below.

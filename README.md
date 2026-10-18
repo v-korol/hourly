@@ -4,7 +4,7 @@
 
 One honest sentence every hour. Kept on your computer, and copied into your Obsidian daily note if you like.
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows-6f5fd6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/volodya-korol/hourly/releases/latest/download/Hourly-Setup.exe)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-6f5fd6?style=for-the-badge&logo=windows&logoColor=white)](https://api.korol.app/apps/hourly/download/latest/windows-x86_64)
 
 Free. No account. Windows 10 and 11. An installer of about 2 MB.
 
@@ -68,10 +68,12 @@ an entry at any time.
 
 ## Privacy
 
-Everything stays on your computer. There is no account and no server. Your entries
+Everything stays on your computer. There is no account, and no server ever sees your entries. Your entries
 are kept in one file on your computer (`entries.jsonl`, which Settings can show you)
 and, if you choose a notes folder, copied into your own notes. The internet is used
-for two things: a check for new versions on GitHub every few hours, and the Get help
+for two things: a check for new versions at api.korol.app every few hours (it sends only the app
+version; the server counts how many copies check in each day from a hash it cannot reverse
+and stores no address or ID), and the Get help
 link, which opens the feedback page in your browser.
 
 ## Help and feedback
