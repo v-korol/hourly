@@ -164,6 +164,11 @@ async function main() {
     const published = JSON.parse(body);
     if (published.sha256 !== hash) fail(`Server stored different bytes (${published.sha256})`);
     console.log(`Published ${published.version}: ${published.url}`);
+    // The landing page links the VirusTotal report of exactly this file (by its hash); it shows a
+    // result once the file has been scanned there, so upload it once per release.
+    console.log(`
+VirusTotal: upload ${join(outDir, FILE_NAME)} at https://www.virustotal.com/gui/home/upload`);
+    console.log(`  the site links https://www.virustotal.com/gui/file/${hash}`);
   }
 
   if (opts.git && version !== current) {
