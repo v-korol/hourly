@@ -4,6 +4,7 @@ mod commands;
 mod config;
 mod export;
 mod journal;
+mod plan;
 mod power;
 mod state;
 mod store;
@@ -70,7 +71,25 @@ fn on_dashboard_focus(window: &tauri::Window, focused: bool) {
 /// "Record now". Entries are always saved on this computer, so this never needs
 /// anything to be set up first.
 fn open_check_in(app: &AppHandle) {
-    ui::show_popup(app);
+    checkin::trigger_checkin(app);
+}
+
+/// Switching away from the lock screen is made to feel unwelcome, not
+/// impossible: if it still has not got focus back a moment later, it is
+/// pulled back to the front. The same short-wait-then-check shape as
+/// `on_dashboard_focus` avoids reacting to the focus blip a window gets when
+/// it is first created.
+fn on_focus_lock_focus(window: &tauri::Window, focused: bool) {
+    if focused {
+        return;
+    }
+    let window = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        if window.is_visible().unwrap_or(false) && !window.is_focused().unwrap_or(true) {
+            let _ = window.set_focus();
+        }
+    });
 }
 
 /// Shown once, the first time Settings is closed. Windows 11 often puts a new
@@ -120,7 +139,18 @@ fn open_requested_window(app: &AppHandle) {
     match dev_show_request().as_deref() {
         Some("settings") => ui::run_off_event_loop(app, ui::open_settings),
         Some("dashboard") => ui::run_off_event_loop(app, |app| ui::toggle_dashboard(app, None)),
-        Some("popup") => ui::run_off_event_loop(app, ui::show_popup),
+        Some("popup") => ui::run_off_event_loop(app, checkin::trigger_checkin),
+        // Dev-only convenience so the focus-lock screen can be looked at
+        // (and screenshotted) without going through the popup to start a
+        // real task first.
+        Some("lock") => ui::run_off_event_loop(app, |app| {
+            if let Ok(plan) = plan::add_task("Прев'ю фокус-режиму (--dev)".into()) {
+                if let Some(task) = plan.tasks.last() {
+                    let _ = plan::start_task(&task.id, 20);
+                }
+            }
+            ui::show_focus_lock(app);
+        }),
         _ => {}
     }
 }
@@ -202,6 +232,18 @@ pub fn run() {
             commands::take_welcome,
             commands::export_text,
             commands::export_to_file,
+            commands::get_checkin_state,
+            commands::submit_checkin,
+            commands::commit_task,
+            commands::get_today_tasks,
+            commands::add_task,
+            commands::fit_popup,
+            commands::complete_task,
+            commands::skip_task,
+            commands::start_task,
+            commands::abort_task,
+            commands::close_focus_lock,
+            commands::get_active_task,
         ])
         .on_window_event(|window, event| match (window.label(), event) {
             // The popup only goes away by saving or skipping.
@@ -211,6 +253,10 @@ pub fn run() {
             ("dashboard", WindowEvent::Destroyed) => {
                 DASHBOARD_WAS_FOCUSED.store(false, Ordering::SeqCst)
             }
+            // The soft lock: no Alt+F4, and switching away is resisted (not
+            // prevented — this is deliberately not a low-level input hook).
+            ("focus-lock", WindowEvent::CloseRequested { api, .. }) => api.prevent_close(),
+            ("focus-lock", WindowEvent::Focused(focused)) => on_focus_lock_focus(window, *focused),
             ("settings", WindowEvent::Destroyed) => show_tray_hint_once(window.app_handle()),
             _ => {}
         })
@@ -279,6 +325,8 @@ pub fn run() {
                     _ => {}
                 })
                 .build(handle)?;
+            // A queue left from earlier today (the app restarted) shows at once.
+            ui::refresh_tray(handle);
 
             match app.global_shortcut().register(RECORD_SHORTCUT) {
                 Ok(()) => {}
@@ -292,6 +340,7 @@ pub fn run() {
                 power::start(move |event| checkin::on_power_event(&handle, event));
             }
             checkin::spawn_timer(handle.clone());
+            checkin::spawn_auto_lock(handle.clone());
             ui::create_dashboard(handle);
 
             ui::run_off_event_loop(handle, checkin::start_checkin_loop);

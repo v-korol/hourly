@@ -1,6 +1,7 @@
 use crate::applog;
 use crate::config::{self, Config, DEFAULT_MARKER, DEFAULT_PATH_TEMPLATE, MAX_MIN_LENGTH};
 use crate::journal::{self, day_at_offset, Entry};
+use crate::plan;
 use crate::state::{active_hour_ms, save_skip_date, AppState, DASHBOARD_DAYS};
 use crate::store::{self, Stored};
 use crate::{export, template, ui};
@@ -158,12 +159,243 @@ pub fn skip_note(app: AppHandle, state: State<'_, AppState>) {
 
 #[tauri::command]
 pub async fn record_now(app: AppHandle) {
-    ui::show_popup(&app);
+    // May block for a while on the day-plan analysis, so this runs on its own
+    // thread rather than whatever runtime thread an async command lands on.
+    ui::run_off_event_loop(&app, crate::checkin::trigger_checkin);
 }
 
 #[tauri::command]
 pub async fn open_settings(app: AppHandle) {
     ui::open_settings(&app);
+}
+
+/// Everything both the check-in popup and the tray dashboard draw from. A
+/// plain read: the analysis behind it already ran before the popup appeared,
+/// and the dashboard never triggers one, so both open instantly.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckinState {
+    plan: plan::DayPlan,
+    current: Option<plan::Commitment>,
+    current_from: Option<String>,
+    primary: Option<plan::Primary>,
+    lag_minutes: Option<u32>,
+    hints: Vec<String>,
+    score: Score,
+    summary: Option<plan::Summary>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Score {
+    kept: u32,
+    total: u32,
+}
+
+fn checkin_state() -> CheckinState {
+    let now = Local::now();
+    let plan = plan::load_today();
+    let current = plan.current().cloned();
+    let primary = plan::primary_suggestion(&plan, now);
+    let primary_id = primary.as_ref().map(|p| p.task_id.clone());
+    let hints = plan
+        .recommendations
+        .iter()
+        .map(|r| r.task_id.clone())
+        .filter(|id| Some(id) != primary_id.as_ref())
+        .filter(|id| plan.find(id).is_some_and(|t| t.status == plan::TaskStatus::Planned))
+        .collect();
+    let (kept, total) = plan::score(&plan);
+    CheckinState {
+        current_from: current.as_ref().map(|c| c.started_at.format("%H:%M").to_string()),
+        current,
+        primary,
+        lag_minutes: plan::lag_minutes(&plan, now),
+        hints,
+        score: Score { kept, total },
+        summary: plan::evening_summary(&plan, now),
+        plan,
+    }
+}
+
+#[tauri::command]
+pub fn get_checkin_state() -> CheckinState {
+    checkin_state()
+}
+
+/// Read by the dashboard. Never triggers a `claude` call.
+#[tauri::command]
+pub fn get_today_tasks() -> CheckinState {
+    checkin_state()
+}
+
+/// "✓ Робота · ~ Квитки · ✗ Пінг Дімі": how the promised hour went, as the
+/// start of the entry line.
+fn outcome_line(plan: &plan::DayPlan, outcomes: &[plan::TaskOutcome]) -> String {
+    outcomes
+        .iter()
+        .filter_map(|o| {
+            let task = plan.find(&o.task_id)?;
+            let mark = match o.outcome {
+                plan::Outcome::Done => "✓",
+                plan::Outcome::Partial => "~",
+                plan::Outcome::NotDone => "✗",
+            };
+            Some(format!("{mark} {}", task.display_title()))
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// The check-in's Save: the entry (how the promised tasks went plus the free
+/// text) is written exactly like a plain note, then the plan records the
+/// report and the tasks picked for the coming hour. With at least one task
+/// reported on, the free text may be short or empty.
+#[tauri::command]
+pub fn submit_checkin(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    text: String,
+    outcomes: Vec<plan::TaskOutcome>,
+    next: Vec<String>,
+) -> Result<(), String> {
+    let now = Local::now();
+    let config = state.lock().config.clone();
+    let text = text.trim().to_string();
+    if outcomes.is_empty() {
+        let length = text.chars().count();
+        if length == 0 {
+            return Err("Write something first".into());
+        }
+        if length < config.min_length as usize {
+            return Err(format!(
+                "Write at least {} characters (you have {length})",
+                config.min_length
+            ));
+        }
+    }
+
+    let entry = {
+        let _guard = plan::lock();
+        let mut day = plan::load_today();
+        let touches_plan = !outcomes.is_empty() || !next.is_empty() || day.current().is_some();
+        let mut entry = outcome_line(&day, &outcomes);
+        if !text.is_empty() {
+            entry = if entry.is_empty() { text.clone() } else { format!("{entry} — {text}") };
+        }
+        if touches_plan {
+            plan::record_checkin(&mut day, &outcomes, &next, now);
+        }
+        let summary = plan::evening_summary(&day, now);
+        if let Some(s) = &summary {
+            let mut line = format!(
+                " · Підсумок дня: {}/{} годин за планом, закрито {}, перенесено {}",
+                s.kept, s.total, s.closed, s.postponed
+            );
+            if let Some(avoided) = &s.avoided {
+                line.push_str(&format!(", уникаю: «{avoided}»"));
+            }
+            entry.push_str(&line);
+            day.summary_written = true;
+        }
+        if entry.trim().is_empty() {
+            return Err("Write something first".into());
+        }
+        // The copy on this computer comes first and is the one that must succeed;
+        // the plan only records the report once the entry is safe.
+        if let Err(error) = store::append(&store::path(), &Stored::new(now, &entry)) {
+            applog::error(&format!("Saving an entry on this computer failed: {error}"));
+            return Err(format!("Cannot save the entry on this computer: {error}"));
+        }
+        if touches_plan || summary.is_some() {
+            if let Err(error) = plan::save(&day) {
+                applog::error(&format!("Cannot save today's plan: {error}"));
+            }
+        }
+        entry
+    };
+
+    {
+        let mut s = state.lock();
+        s.last_entry_at = Some(now);
+        s.last_entry_text = Some(entry.clone());
+        s.last_resolved_at = Some(now);
+        s.active_ms = 0;
+    }
+    copy_to_notes_folder(&app, &state, &config, &now, &entry);
+    ui::close_popup(&app);
+    ui::refresh_tray(&app);
+    Ok(())
+}
+
+/// Resizing an existing window is safe on the main thread (only creating
+/// one is not).
+#[tauri::command]
+pub fn fit_popup(app: AppHandle, height: f64) {
+    ui::fit_popup(&app, height);
+}
+
+#[tauri::command]
+pub fn add_task(text: String) -> Result<plan::DayPlan, String> {
+    plan::add_task(text)
+}
+
+#[tauri::command]
+pub fn complete_task(app: AppHandle, id: String) -> Result<plan::DayPlan, String> {
+    let updated = plan::complete_task(&id)?;
+    ui::refresh_tray(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn skip_task(app: AppHandle, id: String) -> Result<plan::DayPlan, String> {
+    let updated = plan::skip_task(&id)?;
+    ui::refresh_tray(&app);
+    Ok(updated)
+}
+
+/// Puts a task into "now" (what this hour is for) or takes it out again.
+#[tauri::command]
+pub fn commit_task(app: AppHandle, id: String) -> Result<plan::DayPlan, String> {
+    let updated = plan::commit_task(&id)?;
+    ui::refresh_tray(&app);
+    Ok(updated)
+}
+
+/// "Відійти": an away task's run, with the screen locked for its minutes.
+#[tauri::command]
+pub fn start_task(app: AppHandle, id: String, minutes: u32) -> Result<plan::DayPlan, String> {
+    let (updated, _) = plan::start_task(&id, minutes)?;
+    ui::refresh_tray(&app);
+    // Sync commands run on the main thread, where building a window would
+    // deadlock on Windows.
+    ui::run_off_event_loop(&app, ui::show_focus_lock);
+    Ok(updated)
+}
+
+/// The lock screen's quiet escape hatch: back to Planned, window closed.
+#[tauri::command]
+pub fn abort_task(app: AppHandle, id: String) -> Result<plan::DayPlan, String> {
+    let updated = plan::abort_task(&id)?;
+    ui::close_focus_lock(&app);
+    ui::refresh_tray(&app);
+    Ok(updated)
+}
+
+/// The timer simply running out: the window goes away, but the task is left
+/// Active so the next check-in's retrospective step is what actually
+/// resolves it to done or not.
+#[tauri::command]
+pub fn close_focus_lock(app: AppHandle) {
+    ui::close_focus_lock(&app);
+}
+
+/// What the lock window itself renders: whichever task is currently Active.
+/// Reading it fresh (rather than passing it in at window creation) means the
+/// window stays correct even if it is reloaded.
+#[tauri::command]
+pub fn get_active_task() -> Option<plan::Task> {
+    plan::active_task()
 }
 
 /// The tray list comes from the copy on this computer, not from the notes folder,

@@ -24,7 +24,7 @@ the popup first, or run `npm run update -- -Force`.
 The app allows one running copy, except when `HOURLY_DATA_DIR` is set: such a run is
 a separate world and does not touch the installed Hourly.
 
-`--dev` makes the popup come every 20 seconds and turns off autostart and the update
+`--dev` makes the popup come every 20 seconds (or every `HOURLY_DEV_INTERVAL_SECS` seconds when set) and turns off autostart and the update
 check. `--dev --show=settings|dashboard|popup` opens just that window.
 `HOURLY_DATA_DIR` moves settings, state and the log to another folder, so experiments
 never touch real data.

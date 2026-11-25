@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Focus</title>
+<style>
+  :root {
+    --background: 240 8% 8%;
+    --foreground: 0 0% 88%;
+    --muted-foreground: 240 5% 60%;
+    --border: 240 6% 22%;
+    --accent: 177 27% 42%;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: hsl(var(--foreground));
+    background: hsl(240 12% 4%);
+    overflow: hidden;
+  }
+
+  .lock {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .lock-label {
+    font-size: 12px;
+    letter-spacing: .14em;
+    color: hsl(var(--muted-foreground));
+    text-transform: uppercase;
+  }
+
+  .lock-timer {
+    font-size: 88px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin-top: 10px;
+    color: hsl(var(--foreground));
+  }
+
+  .lock-task {
+    font-size: 16px;
+    color: hsl(var(--muted-foreground));
+    margin-top: 10px;
+    max-width: 60vw;
+    text-align: center;
+  }
+
+  .lock-bar {
+    width: 320px;
+    max-width: 50vw;
+    height: 4px;
+    background: hsl(var(--border));
+    border-radius: 2px;
+    margin-top: 28px;
+    overflow: hidden;
+  }
+
+  .lock-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: hsl(var(--accent));
+    transition: width 1s linear;
+  }
+
+  /* Deliberately tiny and low-contrast: an escape hatch that exists, but is
+     not a tempting equal choice to just waiting out the timer. */
+  .lock-escape {
+    position: absolute;
+    right: 20px;
+    bottom: 16px;
+    font-size: 11px;
+    color: hsl(var(--muted-foreground));
+    opacity: .4;
+    cursor: pointer;
+    background: none;
+    border: none;
+    padding: 6px;
+  }
+
+  .lock-escape:hover {
+    opacity: .8;
+  }
+</style>
+</head>
+<body>
+  <div class="lock">
+    <div class="lock-label">Відійди від компа</div>
+    <div class="lock-timer" id="timer">--:--</div>
+    <div class="lock-task" id="task"></div>
+    <div class="lock-bar"><div class="lock-bar-fill" id="bar"></div></div>
+    <button class="lock-escape" id="escape">повернувся раніше</button>
+  </div>
+  <script src="lock.js"></script>
+</body>
+</html>

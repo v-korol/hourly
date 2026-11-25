@@ -22,7 +22,13 @@ pub fn dev_show_request() -> Option<String> {
 
 pub fn active_hour_ms() -> u64 {
     if is_dev() {
-        20_000
+        // 20 s suits clicking through the windows; HOURLY_DEV_INTERVAL_SECS
+        // gives a longer "hour" for trying the real report-and-pick loop.
+        std::env::var("HOURLY_DEV_INTERVAL_SECS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&secs| secs > 0)
+            .map_or(20_000, |secs| secs * 1000)
     } else {
         60 * 60 * 1000
     }

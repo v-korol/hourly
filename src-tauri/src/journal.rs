@@ -79,6 +79,12 @@ pub fn path_for_date(cfg: &Config, date: &DateTime<Local>) -> Result<PathBuf, St
     join_relative(root, &render_relative(&cfg.path_template, date)?)
 }
 
+/// The full text of the day's note, or an empty string if it does not exist
+/// yet. Used by the day-plan analysis to read today's plan.
+pub fn read_note_for(cfg: &Config, date: &DateTime<Local>) -> Result<String, String> {
+    read_note(&path_for_date(cfg, date)?)
+}
+
 fn read_note(path: &Path) -> Result<String, String> {
     match fs::read(path) {
         Ok(bytes) => String::from_utf8(bytes)

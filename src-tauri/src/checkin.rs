@@ -4,10 +4,35 @@ use crate::power::PowerEvent;
 use crate::state::{
     active_hour_ms, check_interval_ms, dev_log, dev_show_request, is_dev, load_skip_date, AppState,
 };
-use crate::{store, ui};
+use crate::{plan, store, ui};
 use chrono::{Duration, Local};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration as StdDuration;
 use tauri::{AppHandle, Manager};
+
+/// Only one day-plan analysis (a `claude` CLI call) runs at a time. A trigger
+/// that arrives while one is already in flight just shows the popup with
+/// whatever was last saved, instead of queuing a second call.
+static ANALYSIS_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// Every place that wants the check-in popup to appear goes through here, so
+/// the day's plan is freshly re-read and re-analyzed first (when there is a
+/// notes folder to analyze at all). The popup does not appear until this is
+/// done or skipped: there is no loading state in the window itself.
+pub fn trigger_checkin(app: &AppHandle) {
+    let cfg = app.state::<AppState>().lock().config.clone();
+    // A popup that is already open keeps its list as is: re-analysing would
+    // re-render it under the user's cursor (and in --dev, every 20 seconds).
+    let popup_open = app.get_webview_window("popup").is_some();
+    if !popup_open && plan::eligible(&cfg) {
+        if !ANALYSIS_BUSY.swap(true, Ordering::SeqCst) {
+            plan::analyze_today(&cfg);
+            ANALYSIS_BUSY.store(false, Ordering::SeqCst);
+        }
+    }
+    ui::refresh_tray(app);
+    ui::show_popup(app);
+}
 
 /// Runs at start-up. Hourly records with or without a notes folder, so nothing
 /// has to be set up first.
@@ -36,7 +61,7 @@ pub fn start_checkin_loop(app: &AppHandle) {
     if is_dev() {
         // With --show=<window> only that window is wanted, not the popup too.
         if dev_show_request().is_none() {
-            ui::show_popup(app);
+            trigger_checkin(app);
         }
     } else {
         // The computer may have been off longer than an hour while this process
@@ -64,7 +89,7 @@ pub fn maybe_show_popup_for_gap(app: &AppHandle) {
         }
     };
     if due {
-        ui::show_popup(app);
+        trigger_checkin(app);
     }
 }
 
@@ -87,7 +112,23 @@ pub fn spawn_timer(app: AppHandle) {
             }
         };
         if fire {
-            ui::show_popup(&app);
+            trigger_checkin(&app);
+        }
+    });
+}
+
+/// An away task with a time in the note locks the screen by itself when that
+/// time comes. Skipped while the computer is locked or a run is already on.
+pub fn spawn_auto_lock(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(StdDuration::from_secs(30));
+        if app.state::<AppState>().lock().paused || app.get_webview_window("focus-lock").is_some() {
+            continue;
+        }
+        if let Some(task) = plan::claim_auto_lock(Local::now()) {
+            crate::applog::info(&format!("Scheduled away time: {}", task.display_title()));
+            ui::refresh_tray(&app);
+            ui::show_focus_lock(&app);
         }
     });
 }

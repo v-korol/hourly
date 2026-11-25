@@ -17,6 +17,11 @@
     --input: 240 6% 22%;
     --danger: 0 70% 62%;
     --radius: 0.5rem;
+    /* The day-plan feature's own accent: a muted gray-teal, not the app's
+       neutral palette above, so a recommendation or a running task stands
+       out without the window stopping looking like Hourly. */
+    --accent: 177 27% 42%;
+    --accent-soft: rgba(79, 138, 133, 0.18);
   }
 
   * { box-sizing: border-box; }
@@ -63,11 +68,356 @@
     pointer-events: none;
   }
 
-  .content {
+  .scroll {
     flex: 1;
     min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---- the day plan: last hour's report, next hour's pick ---- */
+
+  .section {
+    padding: 0 12px 12px;
+  }
+
+  .label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 2px 0 6px;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: hsl(var(--accent));
+    font-weight: 600;
+  }
+
+  .label .count {
+    color: hsl(var(--muted-foreground));
+    font-weight: 400;
+  }
+
+  .lag {
+    font-size: 10.5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 500;
+    color: hsl(35 60% 62%);
+    background: hsla(35, 60%, 62%, .12);
+  }
+
+  .title {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .past-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 0;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+
+  .past-row:last-child {
+    border-bottom: none;
+  }
+
+  .seg {
+    display: flex;
+    flex-shrink: 0;
+    border: 1px solid hsl(var(--border));
+    border-radius: 7px;
+    overflow: hidden;
+    background: hsl(var(--card));
+  }
+
+  .seg button {
+    background: transparent;
+    color: hsl(var(--muted-foreground));
+    box-shadow: none;
+    border-radius: 0;
+    padding: 3px 8px;
+    font-size: 11.5px;
+    font-weight: 400;
+  }
+
+  .seg button + button {
+    border-left: 1px solid hsl(var(--border));
+  }
+
+  .seg button:hover:not(:disabled) {
+    background: hsl(var(--secondary));
+    color: hsl(var(--foreground));
+  }
+
+  .seg button.on,
+  .seg button.on:hover:not(:disabled) {
+    background: hsl(var(--accent));
+    color: white;
+  }
+
+  .kind {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+    color: hsl(var(--muted-foreground));
+    border: 1px solid hsl(var(--border));
+  }
+
+  .kind.away {
+    color: hsl(var(--accent));
+    background: var(--accent-soft);
+    border-color: transparent;
+    font-weight: 600;
+  }
+
+  .postponed {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    color: hsl(35 60% 62%);
+  }
+
+  .x {
+    flex-shrink: 0;
+    background: transparent;
+    box-shadow: none;
+    color: hsl(var(--muted-foreground));
+    padding: 0 4px;
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  .x:hover:not(:disabled) {
+    background: transparent;
+    color: hsl(var(--foreground));
+  }
+
+  .big {
+    background: linear-gradient(0deg, var(--accent-soft), var(--accent-soft)), hsl(var(--card));
+    border: 1px solid hsl(var(--accent));
+    border-radius: 9px;
+    padding: 7px 10px;
+  }
+
+  .big-top,
+  .big-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .big-top {
+    font-size: 11px;
+    color: hsl(var(--muted-foreground));
+  }
+
+  .big-line {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .big-top .x {
+    padding: 0 2px;
+  }
+
+  .big-main {
+    margin-top: 1px;
+  }
+
+  .big-main .title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .reason {
+    font-size: 11px;
+    color: hsl(var(--muted-foreground));
+    margin-top: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .suggest-label {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: hsl(var(--muted-foreground));
+    margin: 12px 0 2px;
+  }
+
+  .suggest {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 4px;
+    border-bottom: 1px solid hsl(var(--border));
+    font-size: 13px;
+    cursor: pointer;
+    border-radius: 6px;
+  }
+
+  .suggest:hover {
+    background: hsl(var(--card));
+  }
+
+  .suggest .plus {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid hsl(var(--border));
+    border-radius: 50%;
+    color: hsl(var(--muted-foreground));
+    font-size: 13px;
+    line-height: 1;
+  }
+
+  .suggest:hover .plus {
+    border-color: hsl(var(--accent));
+    color: hsl(var(--accent));
+  }
+
+  .suggest .at {
+    font-size: 11px;
+    color: hsl(var(--muted-foreground));
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 7px 10px;
+    border: 1px solid hsl(var(--accent));
+    border-radius: 8px;
+    background: hsl(var(--card));
+  }
+
+  .more {
+    margin-top: 6px;
+    padding: 8px 10px;
+    border: 1px dashed hsl(var(--border));
+    border-radius: 8px;
+    color: hsl(var(--muted-foreground));
+    font-size: 12.5px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .more:hover {
+    color: hsl(var(--foreground));
+  }
+
+  .search {
+    width: 100%;
+    margin-top: 6px;
+    padding: 8px 10px;
+    border: 1px solid hsl(var(--accent));
+    border-radius: 8px;
+    background: hsl(var(--card));
+    color: hsl(var(--foreground));
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+  }
+
+  .options {
+    margin-top: 4px;
+    border: 1px solid hsl(var(--border));
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    cursor: pointer;
+  }
+
+  .option + .option {
+    border-top: 1px solid hsl(var(--border));
+  }
+
+  .option:hover,
+  .option.active {
+    background: hsl(var(--secondary));
+  }
+
+  .option.add .title {
+    color: hsl(var(--accent));
+  }
+
+  .hint-tag {
+    flex-shrink: 0;
+    font-size: 10px;
+    color: hsl(var(--accent));
+  }
+
+  .summary .big-num {
+    font-size: 26px;
+    font-weight: 700;
+  }
+
+  .summary .bar {
+    height: 5px;
+    margin: 6px 0 4px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: hsl(var(--border));
+  }
+
+  .summary .bar i {
+    display: block;
+    height: 100%;
+    background: hsl(var(--accent));
+  }
+
+  .bottom {
+    flex-shrink: 0;
+    display: flex;
+    justify-content: flex-end;
+    padding: 10px 12px 12px;
+    border-top: 1px solid hsl(var(--border));
+  }
+
+  button.primary {
+    background: hsl(var(--accent));
+    color: white;
+  }
+
+  button.primary:hover:not(:disabled) {
+    background: hsl(177 27% 36%);
+  }
+
+  /* ---- the retrospective composer (unchanged behaviour) ---- */
+
+  .content {
+    flex: 1;
     padding: 0 12px 12px;
     display: flex;
+  }
+
+  .window.has-plan .content {
+    flex: none;
   }
 
   .composer {
@@ -82,7 +432,7 @@
 
   textarea {
     flex: 1;
-    min-height: 0;
+    min-height: 90px;
     resize: none;
     border: none;
     background: transparent;
@@ -181,18 +531,51 @@
       </div>
     </div>
 
-    <div class="content">
-      <div class="composer">
-        <textarea id="note" autofocus></textarea>
-        <div class="footer">
-          <div class="counter" id="counter">0 / 50</div>
-          <div class="actions">
-            <button id="skip" class="ghost" hidden>Skip</button>
-            <button id="save" disabled>Save</button>
+    <div class="scroll">
+      <!-- The day plan is optional: with no tasks (no notes folder, an empty
+           note, no claude CLI) every plan section stays hidden and the popup
+           looks exactly as it always has. -->
+      <div class="section" id="summary" hidden>
+        <div class="big summary">
+          <div class="big-top"><span>Підсумок дня</span></div>
+          <div class="big-main">
+            <span class="big-num" id="summaryScore"></span>
+            <span class="reason">годин як обіцяв</span>
+          </div>
+          <div class="bar"><i id="summaryBar"></i></div>
+          <div class="reason" id="summaryText"></div>
+        </div>
+      </div>
+
+      <div class="section" id="past" hidden>
+        <div class="label"><span id="pastLabel"></span></div>
+        <div id="pastRows"></div>
+      </div>
+
+      <div class="content">
+        <div class="composer">
+          <textarea id="note" autofocus></textarea>
+          <div class="footer" id="composerFooter">
+            <div class="counter" id="counter">0 / 50</div>
+            <div class="actions" id="actions">
+              <button id="skip" class="ghost" hidden>Skip</button>
+              <button id="save" disabled>Save</button>
+            </div>
           </div>
         </div>
       </div>
+
+      <div class="section" id="next" hidden>
+        <div class="label">
+          <span>Наступна година</span>
+          <span class="lag" id="lag" hidden></span>
+        </div>
+        <div id="picked"></div>
+        <div id="more"></div>
+      </div>
     </div>
+
+    <div class="bottom" id="bottom" hidden></div>
   </div>
 
   <script src="popup.js"></script>

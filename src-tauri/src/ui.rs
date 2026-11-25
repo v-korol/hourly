@@ -1,9 +1,10 @@
 use crate::applog;
+use crate::plan::{self, TaskStatus};
 use crate::state::AppState;
 use std::time::{Duration, Instant};
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, Rect, UserAttentionType, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder,
+    image::Image, AppHandle, Emitter, Manager, PhysicalPosition, Rect, UserAttentionType,
+    WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 /// Window creation must not happen on the event-loop thread that delivers tray
@@ -25,8 +26,8 @@ pub fn show_popup(app: &AppHandle) {
 
     let built = WebviewWindowBuilder::new(app, "popup", WebviewUrl::App("index.html".into()))
         .title("What did you just do?")
-        .inner_size(440.0, 360.0)
-        .min_inner_size(320.0, 240.0)
+        .inner_size(420.0, 480.0)
+        .min_inner_size(360.0, 320.0)
         .resizable(true)
         .decorations(false)
         .transparent(true)
@@ -66,6 +67,85 @@ pub fn close_popup(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("popup") {
         // destroy() skips the close-request guard that keeps the popup open.
         let _ = window.destroy();
+    }
+}
+
+/// The focus-lock screen: full-screen, no close button, always on top. It
+/// reads the active task itself (`get_active_task`), so nothing needs to be
+/// passed in here.
+pub fn show_focus_lock(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("focus-lock") {
+        let _ = window.show();
+        let _ = window.set_focus();
+        let _ = window.emit("refresh-task", ());
+        return;
+    }
+
+    let monitor = app.primary_monitor().ok().flatten();
+    let mut builder = WebviewWindowBuilder::new(app, "focus-lock", WebviewUrl::App("lock.html".into()))
+        .title("Focus")
+        .decorations(false)
+        .transparent(false)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .closable(false)
+        .resizable(false)
+        .focused(true);
+
+    builder = match &monitor {
+        Some(monitor) => {
+            let size = monitor.size();
+            let position = monitor.position();
+            builder
+                .inner_size(f64::from(size.width), f64::from(size.height))
+                .position(f64::from(position.x), f64::from(position.y))
+        }
+        None => builder.fullscreen(true).inner_size(800.0, 600.0),
+    };
+
+    match builder.build() {
+        Ok(window) => {
+            let _ = window.set_focus();
+        }
+        Err(error) => applog::error(&format!("Cannot open the focus lock: {error}")),
+    }
+}
+
+/// destroy(), not hide(): there is nothing to come back to once a focus run
+/// is over or aborted, and `closable(false)` would otherwise keep hide() from
+/// being undone by anything but this.
+pub fn close_focus_lock(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("focus-lock") {
+        let _ = window.destroy();
+    }
+}
+
+/// The popup is as tall as what it shows (the plan sections vary a lot), never
+/// taller than the screen, and nudged up if growing would push it off the bottom.
+pub fn fit_popup(app: &AppHandle, height: f64) {
+    let Some(window) = app.get_webview_window("popup") else {
+        return;
+    };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let Ok(size) = window.inner_size() else {
+        return;
+    };
+    let width = f64::from(size.width) / scale;
+    let monitor = window.current_monitor().ok().flatten();
+    let max = monitor
+        .as_ref()
+        .map(|m| f64::from(m.size().height) / scale - 80.0)
+        .unwrap_or(800.0);
+    let height = height.clamp(260.0, max.max(260.0));
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+    if let (Some(monitor), Ok(position)) = (monitor, window.outer_position()) {
+        let bottom = f64::from(monitor.position().y) + f64::from(monitor.size().height) - 40.0 * scale;
+        let over = f64::from(position.y) + height * scale - bottom;
+        if over > 0.0 {
+            let y = (f64::from(position.y) - over).max(f64::from(monitor.position().y));
+            let _ = window.set_position(PhysicalPosition::new(position.x, y as i32));
+        }
     }
 }
 
@@ -210,4 +290,100 @@ fn place_near_tray(app: &AppHandle, window: &WebviewWindow, tray_icon: Option<Re
         },
     };
     let _ = window.set_position(PhysicalPosition::new(x as i32, y as i32));
+}
+
+// ---- the tray icon ---------------------------------------------------
+//
+// The icon itself says how the day is going: its tile turns the day-plan
+// accent while something is promised for this hour, and a ring around it
+// fills with the share of hours kept as promised.
+
+/// The default icon with its dark tile recoloured to the accent (#4f8a85).
+/// Built from the icon's own pixels, so its anti-aliasing is kept: how light a
+/// pixel is decides how far it sits between the accent and white.
+fn accent_rgba(base: &Image<'_>) -> Vec<u8> {
+    const ACCENT: [f32; 3] = [79.0, 138.0, 133.0];
+    const TILE: f32 = 35.0;
+    let mut rgba = base.rgba().to_vec();
+    for px in rgba.chunks_exact_mut(4) {
+        let light = f32::from(px[0].max(px[1]).max(px[2]));
+        let t = ((light - TILE) / (255.0 - TILE)).clamp(0.0, 1.0);
+        for c in 0..3 {
+            px[c] = (ACCENT[c] + (255.0 - ACCENT[c]) * t).round() as u8;
+        }
+    }
+    rgba
+}
+
+/// Draws the progress ring into the icon's outer band: white for the kept
+/// share (clockwise from 12 o'clock), the tile darkened for the rest.
+fn draw_ring(rgba: &mut [u8], width: u32, height: u32, fraction: f32) {
+    let (cx, cy) = (width as f32 / 2.0, height as f32 / 2.0);
+    let radius = width.min(height) as f32 / 2.0;
+    for y in 0..height {
+        for x in 0..width {
+            let i = ((y * width + x) * 4) as usize;
+            if rgba[i + 3] == 0 {
+                continue;
+            }
+            let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+            let d = (dx * dx + dy * dy).sqrt() / radius;
+            if !(0.78..=0.94).contains(&d) {
+                continue;
+            }
+            let angle = dx.atan2(-dy) / std::f32::consts::TAU;
+            let angle = if angle < 0.0 { angle + 1.0 } else { angle };
+            for c in 0..3 {
+                rgba[i + c] = if angle < fraction {
+                    255
+                } else {
+                    (f32::from(rgba[i + c]) * 0.6).round() as u8
+                };
+            }
+        }
+    }
+}
+
+/// Called at start-up, at each check-in (so a new day resets it) and after
+/// anything that changes the plan.
+pub fn refresh_tray(app: &AppHandle) {
+    let Some(tray) = app.tray_by_id("main") else {
+        return;
+    };
+    let Some(base) = app.default_window_icon() else {
+        return;
+    };
+    let day = plan::load_today();
+    let now: Vec<&str> = day
+        .current()
+        .map(|c| {
+            c.task_ids
+                .iter()
+                .filter_map(|id| day.find(id))
+                .filter(|t| t.status != TaskStatus::Done)
+                .map(|t| t.display_title())
+                .collect()
+        })
+        .unwrap_or_default();
+    let (kept, total) = plan::score(&day);
+
+    let mut rgba = if now.is_empty() {
+        base.rgba().to_vec()
+    } else {
+        accent_rgba(base)
+    };
+    if total > 0 {
+        draw_ring(&mut rgba, base.width(), base.height(), kept as f32 / total as f32);
+    }
+    let _ = tray.set_icon(Some(Image::new_owned(rgba, base.width(), base.height())));
+
+    let mut tooltip = if now.is_empty() {
+        "Hourly".to_string()
+    } else {
+        format!("Hourly — зараз: {}", now.join(", "))
+    };
+    if total > 0 {
+        tooltip.push_str(&format!("\nЗа планом: {kept} з {total} год"));
+    }
+    let _ = tray.set_tooltip(Some(tooltip));
 }
